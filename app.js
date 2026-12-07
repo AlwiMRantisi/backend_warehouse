@@ -13,17 +13,22 @@ import transactionRoutes from './src/routes/transaction.routes.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const HOST = process.env.HOST || 'localhost';
+const HOST = process.env.HOST || '0.0.0.0';
 
 // CORS
+const corsOrigins = (process.env.CORS_ORIGIN || '*')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
 app.use(cors({
-    origin: "*",
+    origin: corsOrigins.includes('*') ? '*' : corsOrigins,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     allowedHeaders: ["Content-Type", "Authorization"]
 }));
 
 // Middleware
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 // Routes
 app.use("/auth", authRoutes);
@@ -33,6 +38,44 @@ app.use("/brands", brandRoutes);
 app.use("/locations", locationRoutes);
 app.use("/items", itemRoutes);
 app.use("/transactions", transactionRoutes);
+
+// 404 handler
+app.use((req, res) => {
+    res.status(404).json({ message: `Route ${req.method} ${req.originalUrl} tidak ditemukan` });
+});
+
+// Global error handler
+app.use((err, req, res, next) => {
+    if (res.headersSent) {
+        return next(err);
+    }
+
+    if (err.type === 'entity.parse.failed') {
+        return res.status(400).json({ message: 'Body JSON tidak valid' });
+    }
+
+    if (err.code === 'P2025') {
+        return res.status(404).json({ message: 'Data tidak ditemukan' });
+    }
+
+    if (err.code === 'P2002') {
+        return res.status(409).json({ message: 'Data dengan nilai unik tersebut sudah ada' });
+    }
+
+    if (err.code === 'P2003') {
+        return res.status(409).json({ message: 'Data masih direferensikan oleh data lain' });
+    }
+
+    const status = err.status || err.statusCode || 500;
+
+    if (status >= 500) {
+        console.error('Unhandled error:', err);
+    }
+
+    res.status(status).json({
+        message: status === 500 ? 'Internal server error' : err.message
+    });
+});
 
 // Start the server
 app.listen(PORT, HOST, () => {

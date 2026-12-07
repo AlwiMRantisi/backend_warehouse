@@ -80,6 +80,7 @@ export const syncLevelSheet = async (levelId) => {
             let statusUnit = "Masuk";
             if (item.status === "digunakan") statusUnit = "Keluar";
             if (item.status === "rusak") statusUnit = "Rusak";
+            if (item.status === "hilang") statusUnit = "Hilang";
 
             return [
                 item.serialNumber,

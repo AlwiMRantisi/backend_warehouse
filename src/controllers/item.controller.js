@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import prisma from '../utils/prisma.js';
 import { createSheetForLevel, syncLevelSheet } from '../services/sheet.service.js';
 
@@ -70,20 +71,65 @@ async function getLevelId(lokasiPenyimpanan) {
     return lvl.id;
 }
 
-async function getUserId(mitra, reqUser) {
-    if (reqUser && reqUser.id) return reqUser.id;
-    if (mitra && mitra !== "KP Tasikmalaya") {
+async function resolveUserId(mitra, reqUser) {
+    if (!reqUser || !reqUser.id) {
+        const error = new Error('Autentikasi diperlukan untuk mencatat atribusi data');
+        error.status = 401;
+        throw error;
+    }
+
+    if (mitra && mitra !== "KP Tasikmalaya" && reqUser.role === "ADMIN") {
         const u = await prisma.user.findFirst({
             where: { OR: [{ username: mitra }, { profile: { nama: mitra } }] }
         });
         if (u) return u.id;
     }
-    const firstUser = await prisma.user.findFirst({ where: { role: "ADMIN" } }) || await prisma.user.findFirst();
-    if (firstUser) return firstUser.id;
-    const newUser = await prisma.user.create({
-        data: { username: "admin_default", password: "password", role: "ADMIN" }
-    });
-    return newUser.id;
+
+    return reqUser.id;
+}
+
+function buildBrandIdentifier(nama) {
+    const prefix = String(nama || "BRAND")
+        .replace(/[^a-zA-Z0-9]/g, "")
+        .substring(0, 4)
+        .toUpperCase() || "BRND";
+
+    return `${prefix}-${randomBytes(4).toString('hex').toUpperCase()}`;
+}
+
+async function findOrCreateBrand(nama, categoryId) {
+    const existing = await prisma.brand.findFirst({ where: { nama } });
+    if (existing) return existing;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+            return await prisma.brand.create({
+                data: {
+                    nama,
+                    origin: "Global",
+                    identifier: buildBrandIdentifier(nama),
+                    categoryId
+                }
+            });
+        } catch (error) {
+            if (error.code === 'P2002') {
+                const found = await prisma.brand.findFirst({ where: { nama } });
+                if (found) return found;
+                continue;
+            }
+            throw error;
+        }
+    }
+
+    throw new Error('Gagal membuat merek baru setelah beberapa percobaan');
+}
+
+async function findOrCreateCategory(nama) {
+    let category = await prisma.category.findFirst({ where: { nama } });
+    if (!category) {
+        category = await prisma.category.create({ data: { nama, deskripsi: "-", safetyStock: 5 } });
+    }
+    return category;
 }
 
 // GET /items
@@ -174,25 +220,11 @@ export const createItem = async (req, res) => {
             return res.status(400).json({ message: 'Serial number sudah terdaftar di sistem' });
         }
 
-        let category = await prisma.category.findFirst({ where: { nama: kategori } });
-        if (!category) {
-            category = await prisma.category.create({ data: { nama: kategori, deskripsi: "-", safetyStock: 5 } });
-        }
-
-        let brand = await prisma.brand.findFirst({ where: { nama: merek } });
-        if (!brand) {
-            brand = await prisma.brand.create({
-                data: {
-                    nama: merek,
-                    origin: "Global",
-                    identifier: merek.substring(0, 4).toUpperCase() + Math.floor(Math.random() * 1000),
-                    categoryId: category.id
-                }
-            });
-        }
+        const category = await findOrCreateCategory(kategori);
+        const brand = await findOrCreateBrand(merek, category.id);
 
         const levelId = await getLevelId(lokasiPenyimpanan);
-        const createdById = await getUserId(mitra, req.user);
+        const createdById = await resolveUserId(mitra, req.user);
 
         let prismaStatus = "tersedia";
         if (status === "Diluar") prismaStatus = "digunakan";
@@ -221,6 +253,9 @@ export const createItem = async (req, res) => {
 
         res.status(201).json({ message: 'Item created successfully', item: newItem });
     } catch (error) {
+        if (error.status === 401) {
+            return res.status(401).json({ message: error.message });
+        }
         console.error('Error in createItem:', error);
         res.status(500).json({ message: 'Internal server error' });
     }
@@ -246,32 +281,19 @@ export const updateItem = async (req, res) => {
 
         let categoryId = item.categoryId;
         if (kategori) {
-            let category = await prisma.category.findFirst({ where: { nama: kategori } });
-            if (!category) {
-                category = await prisma.category.create({ data: { nama: kategori, deskripsi: "-", safetyStock: 5 } });
-            }
+            const category = await findOrCreateCategory(kategori);
             categoryId = category.id;
         }
 
         let brandId = item.brandId;
         if (merek) {
-            let brand = await prisma.brand.findFirst({ where: { nama: merek } });
-            if (!brand) {
-                brand = await prisma.brand.create({
-                    data: {
-                        nama: merek,
-                        origin: "Global",
-                        identifier: merek.substring(0, 4).toUpperCase() + Math.floor(Math.random() * 1000),
-                        categoryId
-                    }
-                });
-            }
+            const brand = await findOrCreateBrand(merek, categoryId);
             brandId = brand.id;
         }
 
         const oldLevelId = item.levelId;
         const levelId = lokasiPenyimpanan ? await getLevelId(lokasiPenyimpanan) : item.levelId;
-        const createdById = mitra ? await getUserId(mitra, req.user) : item.createdById;
+        const createdById = mitra ? await resolveUserId(mitra, req.user) : item.createdById;
 
         let prismaStatus = item.status;
         if (status) {
@@ -306,6 +328,9 @@ export const updateItem = async (req, res) => {
 
         res.json({ message: 'Item updated successfully', item: updatedItem });
     } catch (error) {
+        if (error.status === 401) {
+            return res.status(401).json({ message: error.message });
+        }
         console.error('Error in updateItem:', error);
         res.status(500).json({ message: 'Internal server error' });
     }

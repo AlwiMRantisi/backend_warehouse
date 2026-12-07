@@ -1,5 +1,14 @@
 import prisma from '../utils/prisma.js';
 
+function parseId(value) {
+    const id = Number.parseInt(value, 10);
+    return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function invalidId(res) {
+    return res.status(400).json({ message: 'ID tidak valid' });
+}
+
 // GET /brands
 export const getBrands = async (req, res) => {
     try {
@@ -18,9 +27,11 @@ export const getBrands = async (req, res) => {
 // GET /brands/:id
 export const getBrandById = async (req, res) => {
     try {
-        const { id } = req.params;
+        const id = parseId(req.params.id);
+        if (id === null) return invalidId(res);
+
         const brand = await prisma.brand.findUnique({
-            where: { id: parseInt(id) },
+            where: { id },
             include: {
                 category: true
             }
@@ -46,9 +57,14 @@ export const createBrand = async (req, res) => {
             return res.status(400).json({ message: 'Nama, origin, identifier, and categoryId are required' });
         }
 
+        const parsedCategoryId = parseId(categoryId);
+        if (parsedCategoryId === null) {
+            return res.status(400).json({ message: 'categoryId tidak valid' });
+        }
+
         // Check if category exists
         const category = await prisma.category.findUnique({
-            where: { id: parseInt(categoryId) }
+            where: { id: parsedCategoryId }
         });
 
         if (!category) {
@@ -74,7 +90,7 @@ export const createBrand = async (req, res) => {
                 nama,
                 origin,
                 identifier,
-                categoryId: parseInt(categoryId)
+                categoryId: parsedCategoryId
             },
             include: {
                 category: true
@@ -94,20 +110,26 @@ export const createBrand = async (req, res) => {
 // PUT /brands/:id
 export const updateBrand = async (req, res) => {
     try {
-        const { id } = req.params;
+        const id = parseId(req.params.id);
+        if (id === null) return invalidId(res);
+
         const { nama, origin, identifier, categoryId } = req.body;
 
-        const brand = await prisma.brand.findUnique({
-            where: { id: parseInt(id) }
-        });
+        const brand = await prisma.brand.findUnique({ where: { id } });
 
         if (!brand) {
             return res.status(404).json({ message: 'Brand not found' });
         }
 
-        if (categoryId) {
+        let parsedCategoryId = null;
+        if (categoryId !== undefined) {
+            parsedCategoryId = parseId(categoryId);
+            if (parsedCategoryId === null) {
+                return res.status(400).json({ message: 'categoryId tidak valid' });
+            }
+
             const category = await prisma.category.findUnique({
-                where: { id: parseInt(categoryId) }
+                where: { id: parsedCategoryId }
             });
 
             if (!category) {
@@ -118,7 +140,7 @@ export const updateBrand = async (req, res) => {
         if (nama || identifier) {
             const existingBrand = await prisma.brand.findFirst({
                 where: {
-                    id: { not: parseInt(id) },
+                    id: { not: id },
                     OR: [
                         ...(nama ? [{ nama }] : []),
                         ...(identifier ? [{ identifier }] : [])
@@ -132,13 +154,13 @@ export const updateBrand = async (req, res) => {
         }
 
         const updateData = {};
-        if (nama) updateData.nama = nama;
-        if (origin) updateData.origin = origin;
-        if (identifier) updateData.identifier = identifier;
-        if (categoryId) updateData.categoryId = parseInt(categoryId);
+        if (nama !== undefined) updateData.nama = nama;
+        if (origin !== undefined) updateData.origin = origin;
+        if (identifier !== undefined) updateData.identifier = identifier;
+        if (parsedCategoryId !== null) updateData.categoryId = parsedCategoryId;
 
         const updatedBrand = await prisma.brand.update({
-            where: { id: parseInt(id) },
+            where: { id },
             data: updateData,
             include: {
                 category: true
@@ -158,19 +180,16 @@ export const updateBrand = async (req, res) => {
 // DELETE /brands/:id
 export const deleteBrand = async (req, res) => {
     try {
-        const { id } = req.params;
+        const id = parseId(req.params.id);
+        if (id === null) return invalidId(res);
 
-        const brand = await prisma.brand.findUnique({
-            where: { id: parseInt(id) }
-        });
+        const brand = await prisma.brand.findUnique({ where: { id } });
 
         if (!brand) {
             return res.status(404).json({ message: 'Brand not found' });
         }
 
-        await prisma.brand.delete({
-            where: { id: parseInt(id) }
-        });
+        await prisma.brand.delete({ where: { id } });
 
         res.json({ message: 'Brand deleted successfully' });
     } catch (error) {

@@ -6,45 +6,72 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      DOMAIN: "${DOMAIN:-localhost}"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    depends_on:
+      - backend
     networks:
       - app-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   mariadb:
     image: mariadb:11
     container_name: mariadb
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: "Rotio_lempuyangan2026"
-      MYSQL_DATABASE: "arxiva"
-      MYSQL_USER: "admin"
-      MYSQL_PASSWORD: "arxiva123"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD wajib diisi}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-arxiva}"
+      MYSQL_USER: "${MYSQL_USER:-admin}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?MYSQL_PASSWORD wajib diisi}"
     volumes:
       - mariadb_data:/var/lib/mysql
-    ports:
-      - "3306:3306"
     networks:
       - app-network
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   backend:
+    image: ghcr.io/alwimrantisi/backend_warehouse:latest
     build: .
     env_file:
       - .env
     container_name: backend
     restart: unless-stopped
     depends_on:
-      - mariadb
+      mariadb:
+        condition: service_healthy
     environment:
-      DATABASE_URL: "mysql://admin:arxiva123@mariadb:3306/arxiva"
+      DATABASE_URL: "${DATABASE_URL:?DATABASE_URL wajib diisi}"
       NODE_ENV: "production"
       PORT: "3000"
+      HOST: "0.0.0.0"
     expose:
       - "3000"
     networks:
       - app-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   caddy_data:
   caddy_config:

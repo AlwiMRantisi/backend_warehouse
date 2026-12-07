@@ -7,7 +7,7 @@ const router = express.Router();
 router.get('/', getTransactions);
 router.get('/:id', getTransactionById);
 
-router.post('/', createTransaction);
-router.delete('/:id', deleteTransaction);
+router.post('/', authMiddleware, createTransaction);
+router.delete('/:id', authMiddleware, roleMiddleware(['ADMIN']), deleteTransaction);
 
 export default router;

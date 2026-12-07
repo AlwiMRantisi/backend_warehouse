@@ -1,6 +1,10 @@
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback_secret';
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!JWT_SECRET) {
+    throw new Error('JWT_SECRET wajib diisi pada variabel lingkungan. Aplikasi dihentikan.');
+}
 
 export const generateToken = (user) => {
     return jwt.sign(

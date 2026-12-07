@@ -7,9 +7,8 @@ const router = express.Router();
 router.get('/', getItems);
 router.get('/:id', getItemById);
 
-// Biarkan autentikasi fleksibel jika diperlukan, atau gunakan authMiddleware
-router.post('/', createItem);
-router.put('/:id', updateItem);
-router.delete('/:id', deleteItem);
+router.post('/', authMiddleware, createItem);
+router.put('/:id', authMiddleware, updateItem);
+router.delete('/:id', authMiddleware, roleMiddleware(['ADMIN']), deleteItem);
 
 export default router;
