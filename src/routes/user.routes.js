@@ -1,11 +1,15 @@
 import express from 'express';
-import { getUsers, createUser, updateUser, deleteUser } from '../controllers/user.controller.js';
+import { getUsers, createUser, updateUser, deleteUser, getPartners } from '../controllers/user.controller.js';
 import { authMiddleware, roleMiddleware } from '../middlewares/auth.middleware.js';
 
 const router = express.Router();
 
-// Apply auth and admin role middleware to all user routes
-router.use(authMiddleware, roleMiddleware(['ADMIN']));
+// Semua user yang login (termasuk MITRA)
+router.use(authMiddleware);
+router.get('/partners', getPartners);
+
+// Sisanya khusus ADMIN
+router.use(roleMiddleware(['ADMIN']));
 
 router.get('/', getUsers);
 router.post('/', createUser);

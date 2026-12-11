@@ -156,6 +156,22 @@ export const updateUser = async (req, res) => {
     }
 };
 
+export const getPartners = async (req, res) => {
+    try {
+        const partners = await prisma.user.findMany({
+            where: { role: 'MITRA', isAktif: true, id: { not: req.user.id } },
+            select: {
+                id: true,
+                username: true,
+                profile: { select: { nama: true, code: true, partnerType: true } },
+            },
+        });
+        res.json(partners);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
 // DELETE /users/:id
 export const deleteUser = async (req, res) => {
     try {

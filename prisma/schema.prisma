@@ -4,6 +4,9 @@
 // Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
 // Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
 
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -53,21 +56,24 @@ enum ReferenceType {
 }
 
 model User {
-  id                 String   @id @default(uuid())
-  username           String   @unique
+  id                 String  @id @default(uuid())
+  username           String  @unique
   password           String
-  role               Role     @default(MITRA)
-  isAktif            Boolean  @default(true)
-  googleConnected    Boolean  @default(false)
+  role               Role    @default(MITRA)
+  isAktif            Boolean @default(true)
+  googleConnected    Boolean @default(false)
   googleEmail        String?
-  googleAccessToken  String?  @db.Text
-  googleRefreshToken String?  @db.Text
+  googleAccessToken  String? @db.Text
+  googleRefreshToken String? @db.Text
 
-  profile   UserProfile?
+  profile UserProfile?
 
-  items          Item[]
-  transactions   Transaction[]
-  notifications  Notification[]
+  items         Item[]
+  transactions  Transaction[]
+  notifications Notification[]
+
+  requestsMade     Request[] @relation("RequestRequester")
+  requestsReceived Request[] @relation("RequestProvider")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -89,99 +95,192 @@ model UserProfile {
 }
 
 model Category {
-  id          Int      @id @default(autoincrement())
+  id          Int     @id @default(autoincrement())
   nama        String
   deskripsi   String?
-  safetyStock Int      @default(0)
+  safetyStock Int     @default(0)
 
-  brands      Brand[]
-  items       Item[]
+  brands       Brand[]
+  items        Item[]
+  requestItems RequestItem[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Brand {
-  id          Int      @id @default(autoincrement())
-  nama        String   @unique
-  origin      String
-  identifier  String   @unique
+  id         Int    @id @default(autoincrement())
+  nama       String @unique
+  origin     String
+  identifier String @unique
 
-  categoryId  Int
-  category    Category @relation(fields: [categoryId], references: [id])
+  categoryId Int
+  category   Category @relation(fields: [categoryId], references: [id])
 
-  items       Item[]
-  levelRules  Level[]
+  items        Item[]
+  levelRules   Level[]
+  requestItems RequestItem[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Notification {
-  id            String            @id @default(uuid())
+  id String @id @default(uuid())
 
-  userId        String
-  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  title         String
-  message       String
-  type          NotificationType  @default(SYSTEM)
+  title   String
+  message String
+  type    NotificationType @default(SYSTEM)
 
-  isRead        Boolean           @default(false)
+  isRead Boolean @default(false)
 
   referenceId   String?
   referenceType ReferenceType?
 
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([userId])
   @@index([userId, isRead])
   @@index([createdAt])
 }
 
-model Item {
+model Request {
+  id                    String    @id @default(uuid())
+  requestNumber         String    @unique
+  requesterId           String
+  requester             User      @relation("RequestRequester", fields: [requesterId], references: [id])
+  providerPartnerId     String?
+  provider              User?     @relation("RequestProvider", fields: [providerPartnerId], references: [id])
+  isInterPartner        Boolean   @default(false)
+  status                String    @default("MENUNGGU")
+  notes                 String?   @db.Text
+  adminRemarks          String?   @db.Text
+  requestedAt           DateTime  @default(now())
+  requestedDeliveryDate DateTime?
+  itemsCount            Int       @default(0)
+
+  requestItems     RequestItem[]
+  allocations      RequestAllocation[]
+  deliveryDocument DeliveryDocument?
+  peminjaman       PeminjamanMitra?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([requesterId])
+  @@index([providerPartnerId])
+  @@index([status])
+}
+
+model RequestItem {
+  id                 Int      @id @default(autoincrement())
+  requestId          String
+  request            Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  materialCategoryId Int
+  category           Category @relation(fields: [materialCategoryId], references: [id])
+  brandId            Int
+  brand              Brand    @relation(fields: [brandId], references: [id])
+  model              String?
+  quantity           Int
+  unit               String   @default("unit")
+
+  @@index([requestId])
+}
+
+model RequestAllocation {
+  id               Int     @id @default(autoincrement())
+  requestId        String
+  request          Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  itemId           String?
+  item             Item?   @relation(fields: [itemId], references: [id])
+  materialNumber   String
+  materialCategory String
+  brand            String
+  materialName     String
+  serialNumber     String?
+  quantity         Int     @default(1)
+  unit             String  @default("unit")
+  notes            String? @db.Text
+
+  @@index([requestId])
+  @@index([itemId])
+}
+
+model DeliveryDocument {
+  id            String   @id @default(uuid())
+  requestId     String   @unique
+  request       Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  kpSignedById  String?
+  picSignedById String?
+  filePath      String?  @db.Text
+  finalFilePath String?  @db.Text
+  driveFileId   String?
+  driveViewUrl  String?  @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model PeminjamanMitra {
   id                String   @id @default(uuid())
+  requestId         String   @unique
+  request           Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requesterId       String
+  providerPartnerId String
+  status            String
+  donorSerialNumber String?
+  donorScan         Json?
+  receiverScan      Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
 
-  createdById       String
-  createdBy         User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
+model Item {
+  id String @id @default(uuid())
 
-  serialNumber      String   @unique
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
-  categoryId        Int
-  category          Category  @relation(fields: [categoryId], references: [id])
+  serialNumber String @unique
 
-  brandId           Int
-  brand             Brand  @relation(fields: [brandId], references: [id])
+  categoryId Int
+  category   Category @relation(fields: [categoryId], references: [id])
 
-  status            Status    @default(tersedia)
+  brandId Int
+  brand   Brand @relation(fields: [brandId], references: [id])
 
-  levelId           String
-  level             Level     @relation(fields: [levelId], references: [id], onDelete: Cascade)
+  status Status @default(tersedia)
 
-  entryDate         DateTime
-  exitDate          DateTime?
+  levelId String
+  level   Level  @relation(fields: [levelId], references: [id], onDelete: Cascade)
 
-  transactions       Transaction[]
+  entryDate DateTime
+  exitDate  DateTime?
 
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  transactions Transaction[]
+  allocations  RequestAllocation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([createdById])
   @@index([createdAt])
 }
 
 model Transaction {
-  id          String              @id @default(uuid())
-  
-  transactionType    TransactionCategory
+  id String @id @default(uuid())
 
-  itemId      String
-  item        Item                @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  transactionType TransactionCategory
 
-  userId      String
-  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+  itemId String
+  item   Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   serialNumber String
   brand        String
   category     String
@@ -190,43 +289,43 @@ model Transaction {
   origin      String?
   destination String?
 
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([userId])
   @@index([createdAt])
 }
 
 model Location {
-  id          String      @id     @default(uuid())
-  name        String      @unique
-  type        LocationType
-  isActive    Boolean     @default(true)
+  id       String       @id @default(uuid())
+  name     String       @unique
+  type     LocationType
+  isActive Boolean      @default(true)
 
-  levels      Level[]
+  levels Level[]
 
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Level {
-  id          String      @id     @default(uuid())
-  locationId  String
-  location    Location    @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  name        String      
-  isActive    Boolean     @default(true)
-  capacity    Int         @default(0)
+  id         String   @id @default(uuid())
+  locationId String
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  name       String
+  isActive   Boolean  @default(true)
+  capacity   Int      @default(0)
 
   brandRuleId Int?
   brandRule   Brand? @relation(fields: [brandRuleId], references: [id], onDelete: Cascade)
 
-  sheetId     String?
-  sheetUrl    String?
+  sheetId  String?
+  sheetUrl String?
 
   items Item[]
 
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([locationId, name])
 }

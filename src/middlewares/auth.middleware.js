@@ -2,11 +2,14 @@ import { verifyToken } from '../utils/jwt.js';
 import prisma from '../utils/prisma.js';
 
 export const authMiddleware = async (req, res, next) => {
-    const token = req.headers.authorization;
+    const header = req.headers.authorization;
 
-    if (!token) {
+    if (!header) {
         return res.status(401).json({ message: 'Unauthorized. No token provided.' });
     }
+
+    // Terima "Bearer <token>" maupun token polos
+    const token = header.startsWith('Bearer ') ? header.slice(7) : header;
 
     try {
         const decoded = verifyToken(token);
