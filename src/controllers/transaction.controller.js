@@ -1,20 +1,42 @@
 import prisma from '../utils/prisma.js';
 import { syncLevelSheet } from '../services/sheet.service.js';
 
-async function getUserId(mitra, reqUser) {
-    if (reqUser && reqUser.id) return reqUser.id;
-    if (mitra && mitra !== "KP Tasikmalaya") {
+const STATUS_BY_TYPE = {
+    MASUK: "tersedia",
+    KELUAR: "digunakan",
+    RUSAK: "rusak",
+    HILANG: "hilang"
+};
+
+async function resolveUserId(mitra, reqUser) {
+    if (!reqUser || !reqUser.id) {
+        const error = new Error('Autentikasi diperlukan untuk mencatat transaksi');
+        error.status = 401;
+        throw error;
+    }
+
+    if (mitra && mitra !== "KP Tasikmalaya" && reqUser.role === "ADMIN") {
         const u = await prisma.user.findFirst({
             where: { OR: [{ username: mitra }, { profile: { nama: mitra } }] }
         });
         if (u) return u.id;
     }
-    const firstUser = await prisma.user.findFirst({ where: { role: "ADMIN" } }) || await prisma.user.findFirst();
-    if (firstUser) return firstUser.id;
-    const newUser = await prisma.user.create({
-        data: { username: "admin_default", password: "password", role: "ADMIN" }
-    });
-    return newUser.id;
+
+    return reqUser.id;
+}
+
+function buildItemState(transactionType, transactionDate) {
+    const status = STATUS_BY_TYPE[transactionType] || "tersedia";
+
+    if (transactionType === "KELUAR") {
+        return { status, exitDate: transactionDate || new Date() };
+    }
+
+    if (transactionType === "MASUK") {
+        return { status, exitDate: null };
+    }
+
+    return { status };
 }
 
 // GET /transactions
@@ -109,16 +131,16 @@ export const createTransaction = async (req, res) => {
             return res.status(400).json({ message: 'SN, nomor, dan kategori wajib diisi' });
         }
 
-        let item = await prisma.item.findUnique({ where: { serialNumber: sn } });
+        const item = await prisma.item.findUnique({
+            where: { serialNumber: sn },
+            include: { category: true, brand: true }
+        });
+
         if (!item) {
-            // Find first item or return error if strict relation needed
-            item = await prisma.item.findFirst();
-            if (!item) {
-                return res.status(404).json({ message: 'Item terkait tidak ditemukan di sistem' });
-            }
+            return res.status(404).json({ message: 'Item dengan serial number tersebut tidak ditemukan di sistem' });
         }
 
-        const userId = await getUserId(mitra, req.user);
+        const userId = await resolveUserId(mitra, req.user);
 
         let transactionType = "MASUK";
         if (kategori === "Keluar") transactionType = "KELUAR";
@@ -137,27 +159,39 @@ export const createTransaction = async (req, res) => {
             }
         }
 
-        const newTransaction = await prisma.transaction.create({
-            data: {
-                id: id || undefined,
-                transactionType,
-                itemId: item.id,
-                userId,
-                serialNumber: sn,
-                brand: merek || item.brand?.nama || "Unknown",
-                category: item.category?.nama || "Unknown",
-                paNumber: nomor,
-                origin: asal || null,
-                destination: tujuan || null,
-                createdAt: createdAtDate
-            },
-            include: { user: { include: { profile: true } }, item: true }
+        const newTransaction = await prisma.$transaction(async (tx) => {
+            const created = await tx.transaction.create({
+                data: {
+                    id: id || undefined,
+                    transactionType,
+                    itemId: item.id,
+                    userId,
+                    serialNumber: sn,
+                    brand: merek || item.brand?.nama || "Unknown",
+                    category: item.category?.nama || "Unknown",
+                    paNumber: nomor,
+                    origin: asal || null,
+                    destination: tujuan || null,
+                    createdAt: createdAtDate
+                },
+                include: { user: { include: { profile: true } }, item: true }
+            });
+
+            await tx.item.update({
+                where: { id: item.id },
+                data: buildItemState(transactionType, createdAtDate)
+            });
+
+            return created;
         });
 
         await syncLevelSheet(item.levelId);
 
         res.status(201).json({ message: 'Transaction created successfully', transaction: newTransaction });
     } catch (error) {
+        if (error.status === 401) {
+            return res.status(401).json({ message: error.message });
+        }
         console.error('Error in createTransaction:', error);
         res.status(500).json({ message: 'Internal server error' });
     }
@@ -172,7 +206,32 @@ export const deleteTransaction = async (req, res) => {
             return res.status(404).json({ message: 'Transaction not found' });
         }
 
-        await prisma.transaction.delete({ where: { id } });
+        await prisma.$transaction(async (tx) => {
+            await tx.transaction.delete({ where: { id } });
+
+            const latest = await tx.transaction.findFirst({
+                where: { itemId: transaction.itemId },
+                orderBy: { createdAt: 'desc' }
+            });
+
+            if (latest) {
+                await tx.item.update({
+                    where: { id: transaction.itemId },
+                    data: buildItemState(latest.transactionType, latest.createdAt)
+                });
+            } else {
+                await tx.item.update({
+                    where: { id: transaction.itemId },
+                    data: { status: "tersedia", exitDate: null }
+                });
+            }
+        });
+
+        const item = await prisma.item.findUnique({ where: { id: transaction.itemId } });
+        if (item) {
+            await syncLevelSheet(item.levelId);
+        }
+
         res.json({ message: 'Transaction deleted successfully' });
     } catch (error) {
         console.error('Error in deleteTransaction:', error);

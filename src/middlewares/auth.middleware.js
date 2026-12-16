@@ -1,15 +1,22 @@
 import { verifyToken } from '../utils/jwt.js';
 import prisma from '../utils/prisma.js';
 
-export const authMiddleware = async (req, res, next) => {
-    const header = req.headers.authorization;
+function extractToken(headerValue) {
+    if (!headerValue) return null;
 
-    if (!header) {
+    const value = String(headerValue).trim();
+    const bearerMatch = value.match(/^Bearer\s+(.+)$/i);
+
+    return bearerMatch ? bearerMatch[1].trim() : value;
+}
+
+export const authMiddleware = async (req, res, next) => {
+    const token = extractToken(req.headers.authorization);
+     if (!token) {
         return res.status(401).json({ message: 'Unauthorized. No token provided.' });
     }
 
     // Terima "Bearer <token>" maupun token polos
-    const token = header.startsWith('Bearer ') ? header.slice(7) : header;
 
     try {
         const decoded = verifyToken(token);
@@ -23,7 +30,7 @@ export const authMiddleware = async (req, res, next) => {
         req.user = user;
         next();
     } catch (error) {
-        return res.status(401).json({ message: error.message });
+        return res.status(401).json({ message: 'Unauthorized. Invalid or expired token.' });
     }
 };
 

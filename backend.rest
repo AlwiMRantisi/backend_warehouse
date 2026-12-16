@@ -10,12 +10,12 @@ Content-Type: application/json
 
 ### Get authenticated user
 GET http://localhost:3000/auth/me
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjNmZWVmZjBjLTg1MTAtNDBjNi1hOWNhLWNlYzA2ZDNjYTcxZiIsInVzZXJuYW1lIjoiZG9kbyIsInJvbGUiOiJBRE1JTiIsImlhdCI6MTc4MjE4NDc0NCwiZXhwIjoxNzgyMjcxMTQ0fQ.8jNLh3UAfyEmTwcryPPycSlLBJPdPN8Qg62bsXl66oM
+Authorization: Bearer <JWT_TOKEN>
 
 ### Create user
 POST http://localhost:3000/users
 Content-Type: application/json
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIyOTE3NDEsImV4cCI6MTc4MjM3ODE0MX0.WGNrFI77q3pTyNI9HjlGJOIgO0cUvujKMxL4SnQcnvs
+Authorization: Bearer <JWT_TOKEN>
 
 {
     "username": "alwi",
@@ -25,11 +25,11 @@ Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMt
 
 ### Get all users
 GET http://localhost:3000/users
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 ### Delete user
 DELETE http://localhost:3000/users/04e6bcb0-22b5-4336-8345-5f160c061505
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 ### Get all categories
 GET http://localhost:3000/categories
@@ -37,7 +37,7 @@ GET http://localhost:3000/categories
 ### Create category
 POST http://localhost:3000/categories
 Content-Type: application/json
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 {
     "nama": "Router",
@@ -48,7 +48,7 @@ Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMt
 ### Update category
 PUT http://localhost:3000/categories/3
 Content-Type: application/json
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 {
     "nama": "Access Point"
@@ -56,7 +56,7 @@ Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMt
 
 ### Delete category
 DELETE http://localhost:3000/categories/1
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 ### Get all brands
 GET http://localhost:3000/brands
@@ -64,7 +64,7 @@ GET http://localhost:3000/brands
 ### Create brand
 POST http://localhost:3000/brands
 Content-Type: application/json
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 {
     "nama": "FiberHome",
@@ -76,7 +76,7 @@ Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMt
 ### Update brand
 PUT http://localhost:3000/brands/1
 Content-Type: application/json
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 {
     "nama": "Samsung Electronics"
@@ -84,7 +84,7 @@ Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMt
 
 ### Delete brand
 DELETE http://localhost:3000/brands/1
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 ### Get all locations
 GET http://localhost:3000/locations
@@ -92,7 +92,7 @@ GET http://localhost:3000/locations
 ### Create location Rak
 POST http://localhost:3000/locations
 Content-Type: application/json
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 {
     "name": "Rak Utama A1",
@@ -107,7 +107,7 @@ Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMt
 ### Create location Kardus
 POST http://localhost:3000/locations
 Content-Type: application/json
-Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjI5ZjE3MmQ0LTEwZmMtNDZmNi1iZWM0LWMwOGNkNDJkMjA4YyIsInVzZXJuYW1lIjoiYWRtaW4iLCJyb2xlIjoiQURNSU4iLCJpYXQiOjE3ODIxOTQ4NzUsImV4cCI6MTc4MjI4MTI3NX0.5-E1dUyfE6hBaUU8J9Zg-wGIUu5g6dGQlnS2_UYcNKA
+Authorization: Bearer <JWT_TOKEN>
 
 {
     "name": "Kardus K-01",

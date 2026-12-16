@@ -9,7 +9,9 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "node --watch --env-file=.env app.js",
-    "start": "node --env-file-if-exists=.env app.js",
+    "start": "node app.js",
+    "start:dev": "node --env-file=.env app.js",
+    "migrate:deploy": "prisma migrate deploy",
     "seed": "node prisma/seeder.js"
   },
   "prisma": {
