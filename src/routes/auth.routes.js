@@ -1,7 +1,7 @@
 import express from 'express';
 import { login, me, exchangeGoogleCode, getGoogleStatus, disconnectGoogle, getDriveFolderId, updateDriveFolderId } from '../controllers/auth.controller.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
-import ratelimit from 'express-rate-limit';
+import rateLimit from 'express-rate-limit';
 const router = express.Router();
 
 router.post('/login', login);
