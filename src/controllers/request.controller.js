@@ -32,6 +32,16 @@ const makeNumber = async (isInterPartner) => {
 const isInvolved = (r, user) =>
     user.role === 'ADMIN' || r.requesterId === user.id || r.providerPartnerId === user.id;
 
+// Tambahkan nama dan id yang dibaca frontend (normalizeRequest)
+const serialize = (r) => ({
+    ...r,
+    requesterName: r.requester?.profile?.nama ?? r.requester?.username ?? null,
+    providerName: r.provider?.profile?.nama ?? r.provider?.username ?? null,
+    requesterPartnerId: r.requesterId,
+});
+
+const splitSn = (v) => String(v ?? '').split(',').map(s => s.trim()).filter(Boolean);
+
 // GET /requests?type=inter-partner
 export const getRequests = async (req, res) => {
     try {
@@ -41,7 +51,7 @@ export const getRequests = async (req, res) => {
             where.OR = [{ requesterId: req.user.id }, { providerPartnerId: req.user.id }];
         }
         const data = await prisma.request.findMany({ where, include, orderBy: { requestedAt: 'desc' } });
-        res.json(data);
+        res.json(data.map(serialize));
     } catch (error) {
         console.error('Error in getRequests:', error);
         res.status(500).json({ message: 'Internal server error' });
@@ -54,7 +64,7 @@ export const getRequestById = async (req, res) => {
         const data = await prisma.request.findUnique({ where: { id: req.params.id }, include });
         if (!data) return res.status(404).json({ message: 'Request not found' });
         if (!isInvolved(data, req.user)) return res.status(403).json({ message: 'Forbidden' });
-        res.json(data);
+        res.json(serialize(data));
     } catch (error) {
         console.error('Error in getRequestById:', error);
         res.status(500).json({ message: 'Internal server error' });
@@ -116,19 +126,22 @@ export const createRequest = async (req, res) => {
             },
             include,
         });
-        res.status(201).json(created);
+        res.status(201).json(serialize(created));
     } catch (error) {
         console.error('Error in createRequest:', error);
         res.status(500).json({ message: 'Internal server error' });
     }
 };
 
-// POST /requests/:id/sign  (tanda tangan BAST oleh pihak yang terlibat)
+// POST /requests/:id/sign
 export const signRequest = async (req, res) => {
     try {
         const data = await prisma.request.findUnique({ where: { id: req.params.id } });
         if (!data) return res.status(404).json({ message: 'Request not found' });
         if (!isInvolved(data, req.user)) return res.status(403).json({ message: 'Forbidden' });
+	if (req.user.role !== 'ADMIN' && data.requesterId !== req.user.id) {
+    		return res.status(403).json({ message: 'Hanya penerima yang boleh tanda tangan' });
+		}
 
         const sig = req.user.role === 'ADMIN'
             ? { kpSignedById: req.user.id }
@@ -141,9 +154,123 @@ export const signRequest = async (req, res) => {
         });
 
         const updated = await prisma.request.findUnique({ where: { id: data.id }, include });
-        res.json(updated);
+        res.json(serialize(updated));
     } catch (error) {
         console.error('Error in signRequest:', error);
+        res.status(500).json({ message: 'Internal server error' });
+    }
+};
+
+// PUT /requests/:id/scan  (juga /peminjaman-mitra/:id/scan)
+export const scanRequest = async (req, res) => {
+    try {
+        const { scanParty, items } = req.body ?? {};
+        if (!['provider', 'receiver'].includes(scanParty) || !Array.isArray(items) || items.length === 0) {
+            return res.status(400).json({ message: 'Payload scan tidak valid' });
+        }
+
+        const r = await prisma.request.findUnique({
+            where: { id: req.params.id },
+            include: { requestItems: true, peminjaman: true },
+        });
+        if (!r || !r.isInterPartner) {
+            return res.status(404).json({ message: 'Request antar mitra tidak ditemukan' });
+        }
+
+        const isProvider = scanParty === 'provider';
+        if (isProvider) {
+            if (r.providerPartnerId !== req.user.id) return res.status(403).json({ message: 'Hanya mitra pemberi yang boleh scan' });
+            if (r.status !== 'DISETUJUI') return res.status(409).json({ message: 'Status belum menunggu scan pemberi' });
+        } else {
+            if (r.requesterId !== req.user.id) return res.status(403).json({ message: 'Hanya mitra penerima yang boleh scan' });
+            if (r.status !== 'SERAH') return res.status(409).json({ message: 'Status belum menunggu scan penerima' });
+        }
+
+        const field = isProvider ? 'donorSerialNumber' : 'receiverSerialNumber';
+        const byId = new Map(items.map(i => [String(i.id), i]));
+        const perItem = [];
+        const all = [];
+        for (const ri of r.requestItems) {
+            const sns = splitSn(byId.get(String(ri.id))?.[field]);
+            if (sns.length !== ri.quantity) {
+                return res.status(400).json({ message: `Jumlah serial number harus ${ri.quantity} untuk setiap barang` });
+            }
+            perItem.push({ ri, sns });
+            all.push(...sns);
+        }
+        if (new Set(all.map(s => s.toLowerCase())).size !== all.length) {
+            return res.status(400).json({ message: 'Serial number duplikat' });
+        }
+
+        if (isProvider) {
+            const stock = await prisma.item.findMany({
+                where: { serialNumber: { in: all }, createdById: r.providerPartnerId, status: 'tersedia' },
+            });
+            const bySn = new Map(stock.map(s => [s.serialNumber.toLowerCase(), s]));
+            for (const { ri, sns } of perItem) {
+                for (const sn of sns) {
+                    const s = bySn.get(sn.toLowerCase());
+                    if (!s) return res.status(400).json({ message: `SN ${sn} tidak tersedia di stok pemberi` });
+                    if (s.categoryId !== ri.materialCategoryId || s.brandId !== ri.brandId) {
+                        return res.status(400).json({ message: `SN ${sn} tidak sesuai kategori/merek` });
+                    }
+                }
+            }
+        } else {
+            const donor = new Set(
+                (r.peminjaman?.donorScan?.items ?? [])
+                    .flatMap(i => splitSn(i.donorSerialNumber))
+                    .map(s => s.toLowerCase())
+            );
+            const same = donor.size === all.length && all.every(s => donor.has(s.toLowerCase()));
+            if (!same) return res.status(400).json({ message: 'Serial number tidak sama dengan yang diserahkan pemberi' });
+        }
+
+        const nextStatus = isProvider ? 'SERAH' : 'SELESAI';
+        const scanData = { scanParty, items };
+        const patch = isProvider
+            ? { donorScan: scanData, donorSerialNumber: all[0] }
+            : { receiverScan: scanData };
+
+        await prisma.$transaction([
+            prisma.peminjamanMitra.upsert({
+                where: { requestId: r.id },
+                update: { status: nextStatus, ...patch },
+                create: {
+                    requestId: r.id,
+                    requesterId: r.requesterId,
+                    providerPartnerId: r.providerPartnerId,
+                    status: nextStatus,
+                    ...patch,
+                },
+            }),
+            prisma.request.update({ where: { id: r.id }, data: { status: nextStatus } }),
+        ]);
+
+        res.json(serialize(await prisma.request.findUnique({ where: { id: r.id }, include })));
+    } catch (error) {
+        console.error('Error in scanRequest:', error);
+        res.status(500).json({ message: 'Internal server error' });
+    }
+};
+
+// PATCH /requests/:id/status  (ADMIN, untuk app admin)
+const ALLOWED_STATUS = ['MENUNGGU', 'DISETUJUI', 'SIAP', 'SERAH', 'SELESAI', 'DITOLAK', 'DIBATALKAN'];
+
+export const updateRequestStatus = async (req, res) => {
+    try {
+        const { status, adminRemarks } = req.body ?? {};
+        if (!ALLOWED_STATUS.includes(status)) return res.status(400).json({ message: 'Status tidak valid' });
+        const exists = await prisma.request.findUnique({ where: { id: req.params.id } });
+        if (!exists) return res.status(404).json({ message: 'Request not found' });
+        const updated = await prisma.request.update({
+            where: { id: req.params.id },
+            data: { status, ...(adminRemarks !== undefined && { adminRemarks }) },
+            include,
+        });
+        res.json(serialize(updated));
+    } catch (error) {
+        console.error('Error in updateRequestStatus:', error);
         res.status(500).json({ message: 'Internal server error' });
     }
 };

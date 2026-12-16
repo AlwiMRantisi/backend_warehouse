@@ -17,6 +17,8 @@ import requestRoutes from './src/routes/request.routes.js';
 const app = express();
 const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || 'localhost';
+app.set('trust proxy', 1);
+app.use(helmet());
 
 // CORS
 app.use(cors({
