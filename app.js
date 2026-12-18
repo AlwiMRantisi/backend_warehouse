@@ -31,8 +31,8 @@ app.use(cors({
 }));
 
 // Middleware
-app.use(express.json({ limit: '1mb' }));
-
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '5mb' }));
 // Routes
 app.use("/auth", authRoutes);
 app.use("/users", userRoutes);
@@ -41,6 +41,10 @@ app.use("/brands", brandRoutes);
 app.use("/locations", locationRoutes);
 app.use("/items", itemRoutes);
 app.use("/transactions", transactionRoutes);
+app.use("/requests", requestRoutes);
+app.use("/peminjaman-mitra", requestRoutes);
+app.use("/material-categories", categoryRoutes);
+app.use("/material-types", categoryRoutes);
 
 // 404 handler
 app.use((req, res) => {
