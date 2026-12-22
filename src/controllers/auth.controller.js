@@ -5,6 +5,14 @@ import { generateToken } from '../utils/jwt.js';
 import fs from 'fs';
 import path from 'path';
 
+const serializeAuthUser = (user) => ({
+    id: user.id,
+    username: user.username,
+    role: user.role,
+    isAktif: user.isAktif,
+    profile: user.profile || null,
+});
+
 export const login = async (req, res) => {
     try {
         const { username, password } = req.body;
@@ -15,6 +23,7 @@ export const login = async (req, res) => {
 
         const user = await prisma.user.findUnique({
             where: { username },
+            include: { profile: true },
         });
 
         if (!user) {
@@ -27,15 +36,15 @@ export const login = async (req, res) => {
             return res.status(401).json({ message: 'Invalid credentials' });
         }
 
+        if (!user.isAktif) {
+            return res.status(403).json({ message: 'Akun tidak aktif' });
+        }
+
         const token = generateToken(user);
 
         res.json({
             message: 'Login successful',
-            user: {
-                id: user.id,
-                username: user.username,
-                role: user.role,
-            },
+            user: serializeAuthUser(user),
             token,
         });
     } catch (error) {
@@ -45,13 +54,7 @@ export const login = async (req, res) => {
 };
 
 export const me = async (req, res) => {
-    res.json({
-        user: {
-            id: req.user.id,
-            username: req.user.username,
-            role: req.user.role
-        }
-    });
+    res.json({ user: serializeAuthUser(req.user) });
 };
 
 const oauth2Client = new google.auth.OAuth2(

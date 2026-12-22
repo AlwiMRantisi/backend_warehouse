@@ -80,35 +80,91 @@ export const createUser = async (req, res) => {
     }
 };
 
+const MAX_SIGNATURE_LENGTH = 2 * 1024 * 1024;
+const SIGNATURE_PATTERN = /^data:image\/(png|jpe?g);base64,[A-Za-z0-9+/=\s]+$/i;
+
+const normalizeSignature = (value) => {
+    if (value === null || value === '') return null;
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    if (trimmed.length > MAX_SIGNATURE_LENGTH) return undefined;
+    if (!SIGNATURE_PATTERN.test(trimmed)) return undefined;
+    return trimmed;
+};
+
 // PUT /users/:id
 export const updateUser = async (req, res) => {
     try {
         const { id } = req.params;
-        const { username, password, role, isActive, isAktif, name, nama, email, phone, telepon, address, alamat, code, partnerType, contactPerson } = req.body;
+        const isAdmin = req.user.role === 'ADMIN';
+
+        if (!isAdmin && req.user.id !== id) {
+            return res.status(403).json({ message: 'Forbidden. Anda hanya dapat mengubah akun sendiri.' });
+        }
+
+        const body = req.body || {};
+        if (!isAdmin) {
+            const forbiddenFields = ['role', 'isAktif', 'isActive'];
+            if (forbiddenFields.some((field) => body[field] !== undefined)) {
+                return res.status(403).json({ message: 'Forbidden. Field tersebut hanya dapat diubah oleh admin.' });
+            }
+        }
+
+        const {
+            username, password, role, isActive, isAktif,
+            name, nama, email, phone, telepon, address, alamat,
+            code, partnerType, contactPerson, picName, picSignatureUrl
+        } = body;
 
         const user = await prisma.user.findUnique({ where: { id }, include: { profile: true } });
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
 
+        if (username !== undefined && (typeof username !== 'string' || !username.trim())) {
+            return res.status(400).json({ message: 'Username tidak valid' });
+        }
+
+        let normalizedSignature;
+        if (picSignatureUrl !== undefined) {
+            normalizedSignature = normalizeSignature(picSignatureUrl);
+            if (normalizedSignature === undefined) {
+                return res.status(400).json({ message: 'Format tanda tangan tidak valid' });
+            }
+        }
+
         const updateData = {};
-        if (username) updateData.username = username;
-        if (role) updateData.role = role;
-        if (isActive !== undefined) updateData.isAktif = isActive;
-        else if (isAktif !== undefined) updateData.isAktif = isAktif;
+        if (username && username.trim() !== user.username) updateData.username = username.trim();
+        if (isAdmin) {
+            if (role) updateData.role = role;
+            if (isActive !== undefined) updateData.isAktif = isActive;
+            else if (isAktif !== undefined) updateData.isAktif = isAktif;
+        }
 
         if (password) {
+            if (typeof password !== 'string' || password.length < 6) {
+                return res.status(400).json({ message: 'Kata sandi minimal 6 karakter' });
+            }
             updateData.password = await bcrypt.hash(password, 10);
         }
 
         const profileData = {};
-        if (name !== undefined || nama !== undefined) profileData.nama = name || nama;
-        if (email !== undefined) profileData.email = email;
-        if (phone !== undefined || telepon !== undefined) profileData.telepon = phone || telepon;
-        if (address !== undefined || alamat !== undefined) profileData.alamat = address || alamat;
-        if (code !== undefined) profileData.code = code;
-        if (partnerType !== undefined) profileData.partnerType = partnerType;
-        if (contactPerson !== undefined) profileData.contactPerson = contactPerson;
+        if (picName !== undefined) {
+            profileData.picName = typeof picName === 'string' && picName.trim() ? picName.trim() : null;
+        }
+        if (picSignatureUrl !== undefined) {
+            profileData.picSignatureUrl = normalizedSignature;
+        }
+
+        if (isAdmin) {
+            if (name !== undefined || nama !== undefined) profileData.nama = name || nama;
+            if (email !== undefined) profileData.email = email;
+            if (phone !== undefined || telepon !== undefined) profileData.telepon = phone || telepon;
+            if (address !== undefined || alamat !== undefined) profileData.alamat = address || alamat;
+            if (code !== undefined) profileData.code = code;
+            if (partnerType !== undefined) profileData.partnerType = partnerType;
+            if (contactPerson !== undefined) profileData.contactPerson = contactPerson;
+        }
 
         if (Object.keys(profileData).length > 0) {
             if (user.profile) {
@@ -118,13 +174,15 @@ export const updateUser = async (req, res) => {
             } else {
                 updateData.profile = {
                     create: {
-                        nama: profileData.nama || username || '-',
+                        nama: profileData.nama || username || user.username || '-',
                         email: profileData.email || '-',
                         telepon: profileData.telepon || '-',
                         alamat: profileData.alamat || '-',
                         code: profileData.code || '-',
                         partnerType: profileData.partnerType || 'Supplier',
-                        contactPerson: profileData.contactPerson || '-'
+                        contactPerson: profileData.contactPerson || '-',
+                        picName: profileData.picName ?? null,
+                        picSignatureUrl: profileData.picSignatureUrl ?? null,
                     }
                 };
             }
@@ -163,7 +221,18 @@ export const getPartners = async (req, res) => {
             select: {
                 id: true,
                 username: true,
-                profile: { select: { nama: true, code: true, partnerType: true } },
+                profile: {
+                    select: {
+                        nama: true,
+                        code: true,
+                        partnerType: true,
+                        contactPerson: true,
+                        picName: true,
+                        email: true,
+                        telepon: true,
+                        alamat: true,
+                    },
+                },
             },
         });
         res.json(partners);

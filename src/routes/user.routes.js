@@ -8,12 +8,14 @@ const router = express.Router();
 router.use(authMiddleware);
 router.get('/partners', getPartners);
 
+// MITRA boleh update akun sendiri (whitelist field di controller)
+router.put('/:id', updateUser);
+
 // Sisanya khusus ADMIN
 router.use(roleMiddleware(['ADMIN']));
 
 router.get('/', getUsers);
 router.post('/', createUser);
-router.put('/:id', updateUser);
 router.delete('/:id', deleteUser);
 
 export default router;

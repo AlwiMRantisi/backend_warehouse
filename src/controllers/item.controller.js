@@ -132,56 +132,193 @@ async function findOrCreateCategory(nama) {
     return category;
 }
 
+const STATUS_TO_DB = {
+    tersedia: 'tersedia',
+    tersedia_unit: 'tersedia',
+    diluar: 'digunakan',
+    digunakan: 'digunakan',
+    rusak: 'rusak',
+    hilang: 'hilang',
+};
+
+const formatItem = (item) => {
+    let statusUnit = "Tersedia";
+    if (item.status === "digunakan") statusUnit = "Diluar";
+    if (item.status === "rusak") statusUnit = "Rusak";
+    if (item.status === "hilang") statusUnit = "Hilang";
+
+    let lokasiPenyimpanan = "Kardus";
+    if (item.level && item.level.location) {
+        if (item.level.location.name === "Keluar" || item.level.location.name === "Diluar") {
+            lokasiPenyimpanan = "Diluar";
+        } else if (item.level.location.type === "RAK") {
+            lokasiPenyimpanan = `${item.level.location.name} - ${item.level.name}`;
+        } else {
+            lokasiPenyimpanan = item.level.location.name;
+        }
+    }
+
+    return {
+        id: item.id,
+        serialNumber: item.serialNumber,
+        kategori: item.category ? item.category.nama : "-",
+        merek: item.brand ? item.brand.nama : "-",
+        status: statusUnit,
+        lokasiPenyimpanan,
+        tanggalMasuk: item.entryDate ? item.entryDate.toISOString().slice(0, 10) : item.createdAt.toISOString().slice(0, 10),
+        tanggalKeluar: item.exitDate ? item.exitDate.toISOString().slice(0, 10) : "",
+        mitra: item.createdBy?.role === 'ADMIN' ? "KP Tasikmalaya" : (item.createdBy?.profile?.nama || item.createdBy?.username || "KP Tasikmalaya")
+    };
+};
+
 // GET /items
 export const getItems = async (req, res) => {
     try {
-        const items = await prisma.item.findMany({
+        const { page, limit, search, status, kategori, merek } = req.query;
+
+        const where = {};
+        if (search && String(search).trim()) {
+            where.serialNumber = { contains: String(search).trim() };
+        }
+        if (status && String(status).trim()) {
+            const dbStatus = STATUS_TO_DB[String(status).trim().toLowerCase()];
+            if (dbStatus) where.status = dbStatus;
+        }
+        if (kategori && String(kategori).trim()) {
+            where.category = { nama: { contains: String(kategori).trim() } };
+        }
+        if (merek && String(merek).trim()) {
+            where.brand = { nama: { contains: String(merek).trim() } };
+        }
+
+        const include = {
+            category: true,
+            brand: true,
+            level: {
+                include: { location: true }
+            },
+            createdBy: {
+                include: { profile: true }
+            }
+        };
+
+        const hasPagination = page !== undefined || limit !== undefined;
+        if (!hasPagination) {
+            const items = await prisma.item.findMany({
+                where,
+                include,
+                orderBy: { createdAt: 'desc' }
+            });
+            const formattedItems = items.map(formatItem);
+            return res.json({
+                data: formattedItems,
+                pagination: {
+                    page: 1,
+                    limit: formattedItems.length,
+                    total: formattedItems.length,
+                    totalPages: 1,
+                },
+            });
+        }
+
+        const currentPage = Math.max(parseInt(page, 10) || 1, 1);
+        const pageSize = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 200);
+
+        const [total, items] = await Promise.all([
+            prisma.item.count({ where }),
+            prisma.item.findMany({
+                where,
+                include,
+                orderBy: { createdAt: 'desc' },
+                skip: (currentPage - 1) * pageSize,
+                take: pageSize,
+            }),
+        ]);
+
+        res.json({
+            data: items.map(formatItem),
+            pagination: {
+                page: currentPage,
+                limit: pageSize,
+                total,
+                totalPages: Math.max(Math.ceil(total / pageSize), 1),
+            },
+        });
+    } catch (error) {
+        console.error('Error in getItems:', error);
+        res.status(500).json({ message: 'Internal server error' });
+    }
+};
+
+// GET /items/:id/history
+export const getItemHistory = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const item = await prisma.item.findUnique({
+            where: { id },
             include: {
                 category: true,
                 brand: true,
-                level: {
-                    include: { location: true }
+                level: { include: { location: true } },
+                transactions: { orderBy: { createdAt: 'desc' } },
+                allocations: {
+                    include: { request: true },
+                    orderBy: { id: 'desc' },
                 },
-                createdBy: {
-                    include: { profile: true }
-                }
             },
-            orderBy: { createdAt: 'desc' }
         });
 
-        const formattedItems = items.map(item => {
-            let statusUnit = "Tersedia";
-            if (item.status === "digunakan") statusUnit = "Diluar";
-            if (item.status === "rusak") statusUnit = "Rusak";
-            if (item.status === "hilang") statusUnit = "Hilang";
+        if (!item) {
+            return res.status(404).json({ message: 'Item not found' });
+        }
 
-            let lokasiPenyimpanan = "Kardus";
-            if (item.level && item.level.location) {
-                if (item.level.location.name === "Keluar" || item.level.location.name === "Diluar") {
-                    lokasiPenyimpanan = "Diluar";
-                } else if (item.level.location.type === "RAK") {
-                    lokasiPenyimpanan = `${item.level.location.name} - ${item.level.name}`;
-                } else {
-                    lokasiPenyimpanan = item.level.location.name;
-                }
-            }
+        const transactionTypeLabel = {
+            MASUK: 'Masuk',
+            KELUAR: 'Keluar',
+            RUSAK: 'Rusak',
+            HILANG: 'Hilang',
+        };
 
-            return {
-                id: item.id,
-                serialNumber: item.serialNumber,
-                kategori: item.category ? item.category.nama : "-",
-                merek: item.brand ? item.brand.nama : "-",
-                status: statusUnit,
-                lokasiPenyimpanan,
-                tanggalMasuk: item.entryDate ? item.entryDate.toISOString().slice(0, 10) : item.createdAt.toISOString().slice(0, 10),
-                tanggalKeluar: item.exitDate ? item.exitDate.toISOString().slice(0, 10) : "",
-                mitra: item.createdBy?.role === 'ADMIN' ? "KP Tasikmalaya" : (item.createdBy?.profile?.nama || item.createdBy?.username || "KP Tasikmalaya")
-            };
-        });
+        const entries = [];
 
-        res.json(formattedItems);
+        for (const trx of item.transactions) {
+            entries.push({
+                ts: new Date(trx.createdAt).getTime(),
+                data: {
+                    tanggal: trx.createdAt.toISOString(),
+                    tipe: transactionTypeLabel[trx.transactionType] || trx.transactionType,
+                    nomorSurat: trx.paNumber,
+                    asal: trx.origin || '-',
+                    tujuan: trx.destination || '-',
+                    lokasi: trx.destination || trx.origin || item.level?.location?.name || '-',
+                    catatan: `${trx.category} • ${trx.brand}`,
+                    kategori: trx.category,
+                },
+            });
+        }
+
+        for (const alloc of item.allocations) {
+            if (!alloc.request) continue;
+            entries.push({
+                ts: new Date(alloc.request.createdAt).getTime(),
+                data: {
+                    tanggal: alloc.request.createdAt.toISOString(),
+                    tipe: 'Permintaan',
+                    nomorSurat: alloc.request.requestNumber,
+                    asal: '-',
+                    tujuan: '-',
+                    lokasi: item.level?.location?.name || '-',
+                    catatan: alloc.request.status,
+                    kategori: alloc.materialCategory,
+                    keterangan: alloc.notes || alloc.request.notes || '',
+                },
+            });
+        }
+
+        entries.sort((a, b) => b.ts - a.ts);
+        res.json(entries.map((entry) => entry.data));
     } catch (error) {
-        console.error('Error in getItems:', error);
+        console.error('Error in getItemHistory:', error);
         res.status(500).json({ message: 'Internal server error' });
     }
 };

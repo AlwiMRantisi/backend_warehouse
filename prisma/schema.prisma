@@ -87,11 +87,28 @@ model UserProfile {
   nama          String
   telepon       String
   alamat        String
-  code          String?
-  partnerType   String?
-  contactPerson String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  code            String?
+  partnerType     String?
+  contactPerson   String?
+  picName         String?
+  picSignatureUrl String?  @db.LongText
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model SignatureSession {
+  id           String   @id @default(uuid())
+  userId       String?
+  requestId    String?
+  status       String   @default("PENDING")
+  signatureUrl String?  @db.LongText
+  signerName   String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model Category {

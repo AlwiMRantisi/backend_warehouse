@@ -12,6 +12,8 @@ import locationRoutes from "./src/routes/location.routes.js";
 import itemRoutes from "./src/routes/item.routes.js";
 import transactionRoutes from "./src/routes/transaction.routes.js";
 import requestRoutes from "./src/routes/request.routes.js";
+import notificationRoutes from "./src/routes/notification.routes.js";
+import signatureRoutes from "./src/routes/signature.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -45,6 +47,8 @@ app.use("/items", itemRoutes);
 app.use("/transactions", transactionRoutes);
 app.use("/requests", requestRoutes);
 app.use("/peminjaman-mitra", requestRoutes);
+app.use("/notifications", notificationRoutes);
+app.use("/signature-session", signatureRoutes);
 app.use("/material-categories", categoryRoutes);
 app.use("/material-types", categoryRoutes);
 

@@ -4,8 +4,6 @@ import { authMiddleware } from '../middlewares/auth.middleware.js';
 import rateLimit from 'express-rate-limit';
 const router = express.Router();
 
-router.post('/login', login);
-
 // Protected dummy route to test the middleware
 router.get('/me', authMiddleware, me);
 

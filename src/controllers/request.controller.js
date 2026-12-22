@@ -1,4 +1,5 @@
 import prisma from '../utils/prisma.js';
+import { buildBastPdf } from '../services/bast.service.js';
 
 const userSelect = {
     id: true,
@@ -136,22 +137,54 @@ export const createRequest = async (req, res) => {
 // POST /requests/:id/sign
 export const signRequest = async (req, res) => {
     try {
-        const data = await prisma.request.findUnique({ where: { id: req.params.id } });
+        const data = await prisma.request.findUnique({
+            where: { id: req.params.id },
+            include: { peminjaman: true },
+        });
         if (!data) return res.status(404).json({ message: 'Request not found' });
         if (!isInvolved(data, req.user)) return res.status(403).json({ message: 'Forbidden' });
-	if (req.user.role !== 'ADMIN' && data.requesterId !== req.user.id) {
-    		return res.status(403).json({ message: 'Hanya penerima yang boleh tanda tangan' });
-		}
 
-        const sig = req.user.role === 'ADMIN'
+        const isAdmin = req.user.role === 'ADMIN';
+        if (!isAdmin && data.requesterId !== req.user.id) {
+            return res.status(403).json({ message: 'Hanya penerima yang boleh tanda tangan' });
+        }
+
+        const sig = isAdmin
             ? { kpSignedById: req.user.id }
             : { picSignedById: req.user.id };
 
-        await prisma.deliveryDocument.upsert({
-            where: { requestId: data.id },
-            update: sig,
-            create: { requestId: data.id, ...sig },
-        });
+        if (!isAdmin && data.status !== 'SIAP') {
+            return res.status(409).json({ message: 'Permintaan belum siap untuk ditandatangani' });
+        }
+
+        if (isAdmin) {
+            await prisma.deliveryDocument.upsert({
+                where: { requestId: data.id },
+                update: sig,
+                create: { requestId: data.id, ...sig },
+            });
+        } else {
+            const operations = [
+                prisma.deliveryDocument.upsert({
+                    where: { requestId: data.id },
+                    update: sig,
+                    create: { requestId: data.id, ...sig },
+                }),
+                prisma.request.update({
+                    where: { id: data.id },
+                    data: { status: 'SELESAI' },
+                }),
+            ];
+            if (data.peminjaman) {
+                operations.push(
+                    prisma.peminjamanMitra.update({
+                        where: { requestId: data.id },
+                        data: { status: 'SELESAI' },
+                    })
+                );
+            }
+            await prisma.$transaction(operations);
+        }
 
         const updated = await prisma.request.findUnique({ where: { id: data.id }, include });
         res.json(serialize(updated));
@@ -226,26 +259,109 @@ export const scanRequest = async (req, res) => {
             if (!same) return res.status(400).json({ message: 'Serial number tidak sama dengan yang diserahkan pemberi' });
         }
 
-        const nextStatus = isProvider ? 'SERAH' : 'SELESAI';
+        const nextStatus = isProvider ? 'SERAH' : 'SIAP';
         const scanData = { scanParty, items };
         const patch = isProvider
             ? { donorScan: scanData, donorSerialNumber: all[0] }
             : { receiverScan: scanData };
 
-        await prisma.$transaction([
-            prisma.peminjamanMitra.upsert({
-                where: { requestId: r.id },
-                update: { status: nextStatus, ...patch },
-                create: {
-                    requestId: r.id,
-                    requesterId: r.requesterId,
-                    providerPartnerId: r.providerPartnerId,
-                    status: nextStatus,
-                    ...patch,
-                },
-            }),
-            prisma.request.update({ where: { id: r.id }, data: { status: nextStatus } }),
-        ]);
+        if (isProvider) {
+            await prisma.$transaction([
+                prisma.peminjamanMitra.upsert({
+                    where: { requestId: r.id },
+                    update: { status: nextStatus, ...patch },
+                    create: {
+                        requestId: r.id,
+                        requesterId: r.requesterId,
+                        providerPartnerId: r.providerPartnerId,
+                        status: nextStatus,
+                        ...patch,
+                    },
+                }),
+                prisma.request.update({ where: { id: r.id }, data: { status: nextStatus } }),
+            ]);
+        } else {
+            const items = await prisma.item.findMany({
+                where: { serialNumber: { in: all } },
+                include: { category: true, brand: true },
+            });
+            const bySn = new Map(items.map(item => [item.serialNumber.toLowerCase(), item]));
+            for (const sn of all) {
+                const item = bySn.get(sn.toLowerCase());
+                if (!item) {
+                    return res.status(400).json({ message: `SN ${sn} tidak ditemukan di inventaris` });
+                }
+                if (item.createdById !== r.providerPartnerId) {
+                    return res.status(400).json({ message: `SN ${sn} bukan milik mitra pemberi` });
+                }
+            }
+
+            const [providerUser, requesterUser] = await Promise.all([
+                prisma.user.findUnique({
+                    where: { id: r.providerPartnerId },
+                    select: { username: true, profile: { select: { nama: true } } },
+                }),
+                prisma.user.findUnique({
+                    where: { id: r.requesterId },
+                    select: { username: true, profile: { select: { nama: true } } },
+                }),
+            ]);
+            const providerName = providerUser?.profile?.nama || providerUser?.username || 'Mitra Pemberi';
+            const requesterName = requesterUser?.profile?.nama || requesterUser?.username || 'Mitra Penerima';
+
+            await prisma.$transaction(async (tx) => {
+                for (const sn of all) {
+                    const item = bySn.get(sn.toLowerCase());
+                    await tx.item.update({
+                        where: { id: item.id },
+                        data: {
+                            createdById: r.requesterId,
+                            status: 'tersedia',
+                            exitDate: null,
+                        },
+                    });
+                    await tx.transaction.createMany({
+                        data: [
+                            {
+                                transactionType: 'KELUAR',
+                                itemId: item.id,
+                                userId: r.providerPartnerId,
+                                serialNumber: item.serialNumber,
+                                brand: item.brand?.nama || 'Unknown',
+                                category: item.category?.nama || 'Unknown',
+                                paNumber: r.requestNumber,
+                                origin: providerName,
+                                destination: requesterName,
+                            },
+                            {
+                                transactionType: 'MASUK',
+                                itemId: item.id,
+                                userId: r.requesterId,
+                                serialNumber: item.serialNumber,
+                                brand: item.brand?.nama || 'Unknown',
+                                category: item.category?.nama || 'Unknown',
+                                paNumber: r.requestNumber,
+                                origin: providerName,
+                                destination: requesterName,
+                            },
+                        ],
+                    });
+                }
+
+                await tx.peminjamanMitra.upsert({
+                    where: { requestId: r.id },
+                    update: { status: nextStatus, ...patch },
+                    create: {
+                        requestId: r.id,
+                        requesterId: r.requesterId,
+                        providerPartnerId: r.providerPartnerId,
+                        status: nextStatus,
+                        ...patch,
+                    },
+                });
+                await tx.request.update({ where: { id: r.id }, data: { status: nextStatus } });
+            });
+        }
 
         res.json(serialize(await prisma.request.findUnique({ where: { id: r.id }, include })));
     } catch (error) {
@@ -263,14 +379,96 @@ export const updateRequestStatus = async (req, res) => {
         if (!ALLOWED_STATUS.includes(status)) return res.status(400).json({ message: 'Status tidak valid' });
         const exists = await prisma.request.findUnique({ where: { id: req.params.id } });
         if (!exists) return res.status(404).json({ message: 'Request not found' });
-        const updated = await prisma.request.update({
-            where: { id: req.params.id },
-            data: { status, ...(adminRemarks !== undefined && { adminRemarks }) },
-            include,
-        });
+
+        const autoKpSigned = ['DISETUJUI', 'SIAP'].includes(status);
+        const operations = [
+            prisma.request.update({
+                where: { id: req.params.id },
+                data: { status, ...(adminRemarks !== undefined && { adminRemarks }) },
+            }),
+            prisma.peminjamanMitra.updateMany({
+                where: { requestId: req.params.id },
+                data: { status },
+            }),
+        ];
+        if (autoKpSigned) {
+            operations.push(
+                prisma.deliveryDocument.upsert({
+                    where: { requestId: req.params.id },
+                    update: { kpSignedById: req.user.id },
+                    create: { requestId: req.params.id, kpSignedById: req.user.id },
+                })
+            );
+        }
+
+        await prisma.$transaction(operations);
+        const updated = await prisma.request.findUnique({ where: { id: req.params.id }, include });
         res.json(serialize(updated));
     } catch (error) {
         console.error('Error in updateRequestStatus:', error);
         res.status(500).json({ message: 'Internal server error' });
     }
 };
+
+const pdfInclude = {
+    requester: {
+        select: {
+            id: true,
+            username: true,
+            profile: { select: { nama: true, picName: true, picSignatureUrl: true } },
+        },
+    },
+    provider: {
+        select: {
+            id: true,
+            username: true,
+            profile: { select: { nama: true, picName: true, picSignatureUrl: true } },
+        },
+    },
+    requestItems: {
+        include: {
+            category: { select: { nama: true } },
+            brand: { select: { nama: true } },
+        },
+    },
+    allocations: true,
+    deliveryDocument: true,
+    peminjaman: true,
+};
+
+const buildPdfResponse = (modeResolver) => async (req, res) => {
+    try {
+        const data = await prisma.request.findUnique({
+            where: { id: req.params.id },
+            include: pdfInclude,
+        });
+        if (!data) return res.status(404).json({ message: 'Request not found' });
+        if (!isInvolved(data, req.user)) return res.status(403).json({ message: 'Forbidden' });
+
+        const mode = typeof modeResolver === 'function' ? modeResolver(data) : modeResolver;
+        const buffer = await buildBastPdf(data, mode);
+        const safeNumber = String(data.requestNumber || data.id).replace(/[^a-zA-Z0-9._-]/g, '_');
+        const suffix = mode === 'signed' ? 'signed' : 'draft';
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="BAST-${safeNumber}-${suffix}.pdf"`);
+        res.setHeader('Content-Length', buffer.length);
+        res.status(200).send(buffer);
+    } catch (error) {
+        console.error('Error in buildPdfResponse:', error);
+        if (!res.headersSent) {
+            res.status(500).json({ message: 'Gagal membuat dokumen PDF' });
+        }
+    }
+};
+
+// GET /requests/:id/pdf-draft
+export const getRequestPdfDraft = buildPdfResponse('draft');
+
+// GET /requests/:id/pdf-signed
+export const getRequestPdfSigned = buildPdfResponse('signed');
+
+// GET /requests/:id/bast-pdf
+export const getRequestBastPdf = buildPdfResponse((data) =>
+    data.status === 'SELESAI' ? 'signed' : 'draft'
+);

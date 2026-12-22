@@ -21,7 +21,20 @@ export const authMiddleware = async (req, res, next) => {
     try {
         const decoded = verifyToken(token);
 
-        const user = await prisma.user.findUnique({ where: { id: decoded.id } });
+        const user = await prisma.user.findUnique({
+            where: { id: decoded.id },
+            select: {
+                id: true,
+                username: true,
+                role: true,
+                isAktif: true,
+                googleConnected: true,
+                googleEmail: true,
+                createdAt: true,
+                updatedAt: true,
+                profile: true,
+            },
+        });
 
         if (!user || !user.isAktif) {
             return res.status(401).json({ message: 'Unauthorized. Invalid user.' });
